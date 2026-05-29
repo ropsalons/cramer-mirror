@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cramer Mirror — Self-Running Paper Experiment</title>
+<meta name="description" content="Aggressive, hands-off paper-trading system mirroring Jim Cramer's public signals. $25k virtual. SPY-benchmarked. Paper-only with kill switch." />
+<meta property="og:title" content="Cramer Mirror" />
+<meta property="og:description" content="Self-running paper experiment. $25k virtual. Cramer signals in, trades out, SPY benchmarked. Paper-only." />
+<meta property="og:type" content="website" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0d13;
+    --bg-2: #0f141c;
+    --panel: #121821;
+    --panel-2: #161d28;
+    --border: #1d2632;
+    --border-2: #243042;
+    --text: #e7eef7;
+    --text-2: #94a3b8;
+    --text-3: #64748b;
+    --accent: #7dd3fc;
+    --pos: #86efac;
+    --neg: #fca5a5;
+    --warn: #fcd34d;
+    --kill: #f87171;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { background: var(--bg); color: var(--text); }
+  body {
+    margin: 0;
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .container { max-width: 1240px; margin: 0 auto; padding: 0 28px; }
+
+  /* Top bar */
+  .topbar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,13,19,0.85);
+    backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 50;
+  }
+  .topbar-inner { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; }
+  .brand-dot { width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, #38bdf8, #818cf8); }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .badge {
+    font-size: 11px; padding: 4px 9px; border-radius: 999px;
+    background: #0f1a2a; color: #93c5fd; border: 1px solid #1e3a5f;
+    letter-spacing: .02em;
+  }
+  .badge.ok    { background: #052e1a; color: #6ee7b7; border-color: #064e3b; }
+  .badge.warn  { background: #2a1e05; color: #fcd34d; border-color: #78350f; }
+  .badge.kill  { background: #2a0707; color: #fca5a5; border-color: #7f1d1d; }
+  .badge.demo  { background: #1e1b4b; color: #c4b5fd; border-color: #4338ca; }
+
+  /* Hero */
+  .hero { padding: 36px 0 14px; }
+  .hero h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -.02em; font-weight: 600; }
+  .hero p { color: var(--text-2); margin: 0 0 24px; max-width: 720px; }
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+  }
+  .stat {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    position: relative; overflow: hidden;
+  }
+  .stat::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: linear-gradient(180deg, #38bdf8, transparent);
+    opacity: .6;
+  }
+  .stat .label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); margin-bottom: 8px; }
+  .stat .value { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+  .stat .sub { font-size: 12px; color: var(--text-2); margin-top: 4px; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); }
+
+  /* Section */
+  section.block { padding: 28px 0; border-top: 1px solid var(--border); }
+  section.block h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: .1em;
+    color: var(--text-3); margin: 0 0 16px; font-weight: 600;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1.5fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* Panel */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 22px;
+  }
+  .panel h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+  .panel .desc { color: var(--text-2); font-size: 13px; margin: 0 0 16px; }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-3); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  tr:last-child td { border-bottom: 0; }
+  td.right, th.right { text-align: right; }
+
+  /* Feed */
+  .feed-item {
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+    display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline;
+  }
+  .feed-item:last-child { border-bottom: 0; }
+  .src-tag {
+    display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 10px;
+    background: #0f1a2a; color: #93c5fd; border: 1px solid #1e3a5f; font-weight: 500;
+  }
+  .src-tag.cramer { background: #2a1e05; color: #fcd34d; border-color: #78350f; }
+  .src-tag.analyst { background: #1a2a0f; color: #a3e635; border-color: #365314; }
+  .src-tag.congress { background: #2a0f2a; color: #f0abfc; border-color: #581c87; }
+  .feed-when { color: var(--text-3); font-size: 11px; white-space: nowrap; }
+  .arrow-up { color: var(--pos); }
+  .arrow-dn { color: var(--neg); }
+
+  /* Seatbelts */
+  .belt-row {
+    display: grid; grid-template-columns: 1fr auto auto; align-items: center;
+    gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--border);
+  }
+  .belt-row:last-child { border-bottom: 0; }
+  .belt-name { display: flex; align-items: center; gap: 10px; }
+  .belt-icon {
+    width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+    background: #0a1828; color: #7dd3fc; border: 1px solid #1e3a5f; font-size: 14px;
+  }
+  .belt-status {
+    font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    background: #052e1a; color: #6ee7b7; border: 1px solid #064e3b;
+  }
+  .belt-status.tripped { background: #2a0707; color: #fca5a5; border-color: #7f1d1d; }
+  .belt-meter {
+    width: 100px; height: 6px; background: #0f1a2a; border-radius: 999px; overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .belt-meter > div { height: 100%; background: linear-gradient(90deg, #34d399, #fcd34d, #f87171); }
+
+  /* Charter pillars */
+  .pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .pillar {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .pillar .num { color: var(--text-3); font-size: 11px; letter-spacing: .1em; }
+  .pillar h4 { margin: 6px 0 6px; font-size: 14px; font-weight: 600; }
+  .pillar p { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+
+  /* Source cards */
+  .source-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .source {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .source-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .source-title { font-weight: 600; font-size: 14px; }
+  .source-meta { font-size: 12px; color: var(--text-2); margin-bottom: 10px; }
+
+  /* Architecture */
+  .arch {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+  }
+  .arch-row { display: grid; grid-template-columns: 1fr 24px 1fr 24px 1fr; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .arch-node {
+    padding: 14px 14px; border-radius: 10px; text-align: center;
+    background: var(--panel); border: 1px solid var(--border);
+  }
+  .arch-node b { display: block; font-size: 13px; }
+  .arch-node small { color: var(--text-2); font-size: 11px; }
+  .arch-arrow { color: var(--text-3); text-align: center; font-size: 18px; }
+
+  /* Footer + setup */
+  .setup {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 22px;
+  }
+  .setup ol { padding-left: 22px; margin: 0; line-height: 1.9; }
+  .setup code { background: #0f1a2a; padding: 2px 6px; border-radius: 4px; font-size: 12.5px; }
+  .deploy-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px;
+    border: 1px solid var(--border-2); background: var(--panel); color: var(--text);
+    border-radius: 8px; font-weight: 500; font-size: 13px; cursor: pointer;
+  }
+  .btn:hover { background: #1a2436; }
+  .btn.primary { background: #1e40af; border-color: #1d4ed8; }
+  .btn.primary:hover { background: #1d4ed8; }
+
+  footer { padding: 28px 0 40px; color: var(--text-3); font-size: 12px; border-top: 1px solid var(--border); }
+  footer .line { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* Chart */
+  .chart-wrap { position: relative; height: 220px; }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="container topbar-inner">
+    <div class="brand"><span class="brand-dot"></span> Cramer Mirror <span style="color:var(--text-3);font-weight:400">/ paper experiment</span></div>
+    <div class="badges">
+      <span class="badge demo" id="mode-badge">DEMO DATA</span>
+      <span class="badge">PAPER ONLY</span>
+      <span class="badge" id="kill-badge">KILL SWITCH ARMED</span>
+      <span class="badge">CHARTER v0.1</span>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- HERO -->
+  <div class="hero">
+    <h1>Aggressive, self-running, hands-off — within seatbelts.</h1>
+    <p>One-week paper experiment. $25,000 virtual capital. Mirrors Jim Cramer's <em>publicly disclosed</em> signals. Trades on Alpaca paper only. Honest SPY benchmark at end-of-week — if it trails the index, the dashboard says so plainly.</p>
+
+    <div class="stat-grid">
+      <div class="stat">
+        <div class="label">Portfolio value</div>
+        <div class="value" id="stat-value">$26,420</div>
+        <div class="sub">Baseline $25,000 &middot; Cash <span id="stat-cash">$3,180</span></div>
+      </div>
+      <div class="stat">
+        <div class="label">Return vs baseline</div>
+        <div class="value pos" id="stat-return">+5.68%</div>
+        <div class="sub">Cumulative <span id="stat-cum" class="pos">+$1,420</span></div>
+      </div>
+      <div class="stat">
+        <div class="label">SPY same window</div>
+        <div class="value" id="stat-spy">+2.10%</div>
+        <div class="sub"><span id="stat-vs-spy" class="pos">+3.58% vs SPY</span></div>
+      </div>
+      <div class="stat">
+        <div class="label">Drawdown</div>
+        <div class="value" id="stat-dd">2.4%</div>
+        <div class="sub">Kill switch at -15%</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EQUITY CURVE + SEATBELTS -->
+  <section class="block">
+    <div class="grid-2">
+      <div class="panel">
+        <h3>Equity curve vs SPY</h3>
+        <p class="desc">$25,000 starting capital. Mirror line tracks Cramer paper portfolio. Bench line tracks SPY over the same window.</p>
+        <div class="chart-wrap"><canvas id="equityChart"></canvas></div>
+      </div>
+      <div class="panel">
+        <h3>Seatbelts — enforced in code</h3>
+        <p class="desc">Every guardrail is asserted at runtime. None can be silently dropped.</p>
+        <div id="seatbelts">
+          <div class="belt-row"><div class="belt-name"><div class="belt-icon">P</div><div><div style="font-weight:500">Paper endpoint pinned</div><div style="color:var(--text-3);font-size:11px">refuses live unless env + arg both set</div></div></div><div></div><span class="belt-status">armed</span></div>
+          <div class="belt-row"><div class="belt-name"><div class="belt-icon">K</div><div><div style="font-weight:500">Kill switch at -15%</div><div style="color:var(--text-3);font-size:11px">drawdown 2.4% / 15%</div></div></div><div class="belt-meter"><div style="width:16%"></div></div><span class="belt-status">armed</span></div>
+          <div class="belt-row"><div class="belt-name"><div class="belt-icon">D</div><div><div style="font-weight:500">Daily-loss limit -5%</div><div style="color:var(--text-3);font-size:11px">today P/L +$340</div></div></div><div class="belt-meter"><div style="width:0%"></div></div><span class="belt-status">armed</span></div>
+          <div class="belt-row"><div class="belt-name"><div class="belt-icon">T</div><div><div style="font-weight:500">Trade cap 5/day</div><div style="color:var(--text-3);font-size:11px">today 2 / 5</div></div></div><div class="belt-meter"><div style="width:40%"></div></div><span class="belt-status">armed</span></div>
+          <div class="belt-row"><div class="belt-name"><div class="belt-icon">L</div><div><div style="font-weight:500">Liquidity floor</div><div style="color:var(--text-3);font-size:11px">no &lt; $5 or &lt; 500k vol</div></div></div><div></div><span class="belt-status">armed</span></div>
+          <div class="belt-row"><div class="belt-name"><div class="belt-icon">X</div><div><div style="font-weight:500">No leverage / shorts / options</div><div style="color:var(--text-3);font-size:11px">order side: buy|sell only</div></div></div><div></div><span class="belt-status">armed</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- POSITIONS + TRADES -->
+  <section class="block">
+    <div class="grid-2">
+      <div class="panel">
+        <h3>Open positions</h3>
+        <table>
+          <thead><tr><th>Symbol</th><th>Tag</th><th class="right">Qty</th><th class="right">Avg entry</th><th class="right">Market value</th><th class="right">Unrealized P/L</th></tr></thead>
+          <tbody id="positions"></tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <h3>Today's trades</h3>
+        <table>
+          <thead><tr><th>Side</th><th>Symbol</th><th class="right">Qty</th><th>Reason</th></tr></thead>
+          <tbody id="trades"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- SIGNAL FEED -->
+  <section class="block">
+    <h2>Recent signal feed</h2>
+    <div class="panel">
+      <p class="desc">Every signal that drove (or could have driven) a trade. Tag shows the source; arrow shows direction. Public sources only — no paywalled scraping.</p>
+      <div id="feed"></div>
+    </div>
+  </section>
+
+  <!-- CHARTER PILLARS -->
+  <section class="block">
+    <h2>The charter — 7 pillars</h2>
+    <div class="pillars">
+      <div class="pillar"><div class="num">§1</div><h4>Operator &amp; intent</h4><p>Aggressive risk tolerance bounded to mean momentum-tilted, fully deployed, volatility-tolerant. Not leverage, not unbounded risk.</p></div>
+      <div class="pillar"><div class="num">§2</div><h4>House standards</h4><p>FastAPI + Firebase + Netlify on always-on Mac mini. ET timestamps. No cents. Polling 4&times;/hr cap.</p></div>
+      <div class="pillar"><div class="num">§3</div><h4>Self-running</h4><p>Hands-off on decisions, never hands-off on monitoring. Daily digest. Alerts trip automatically.</p></div>
+      <div class="pillar"><div class="num">§4</div><h4>Seatbelts</h4><p>Paper-first, public-only, kill switch, position caps, liquidity floor, no leverage. Enforced in code.</p></div>
+      <div class="pillar"><div class="num">§5</div><h4>Sources</h4><p>Config-driven. Adding an advisor = one config entry. Cramer, analysts, congress, 13F all swappable.</p></div>
+      <div class="pillar"><div class="num">§6</div><h4>Honesty</h4><p>Benchmark vs SPY. Per-signal hit-rate tracker. Reports never flatter the strategy. If trailing, say so.</p></div>
+      <div class="pillar"><div class="num">§7</div><h4>Live-money gate</h4><p>Paper proving run + non-bleeding strategy + tested circuit breakers + explicit operator go. Then small slice first.</p></div>
+    </div>
+  </section>
+
+  <!-- SIGNAL SOURCES -->
+  <section class="block">
+    <h2>Signal sources (config-driven, swappable)</h2>
+    <div class="source-grid">
+      <div class="source">
+        <div class="source-head"><div class="source-title">Cramer mentions</div><span class="belt-status">enabled</span></div>
+        <div class="source-meta">StockNewsAPI &middot; public &middot; weight 1.0</div>
+        <div style="font-size:12px;color:var(--text-2)">Public people-filter + sentiment field. No CNBC paywall scraping.</div>
+      </div>
+      <div class="source">
+        <div class="source-head"><div class="source-title">Analyst ratings</div><span class="belt-status">enabled</span></div>
+        <div class="source-meta">Finnhub &middot; public &middot; weight 0.5</div>
+        <div style="font-size:12px;color:var(--text-2)">Sell-side up/downgrades. Confirmatory signal.</div>
+      </div>
+      <div class="source">
+        <div class="source-head"><div class="source-title">Congress trades</div><span class="belt-status" style="background:#1a1a1a;color:#94a3b8;border-color:#374151">off by default</span></div>
+        <div class="source-meta">Quiver / public PTRs &middot; weight 0.25</div>
+        <div style="font-size:12px;color:var(--text-2)">Congressional periodic transaction reports. Public domain.</div>
+      </div>
+      <div class="source">
+        <div class="source-head"><div class="source-title">Form 13F</div><span class="belt-status" style="background:#1a1a1a;color:#94a3b8;border-color:#374151">off by default</span></div>
+        <div class="source-meta">SEC EDGAR &middot; public &middot; weight 0.15</div>
+        <div style="font-size:12px;color:var(--text-2)">Quarterly institutional holdings. Lagged — confirmatory only.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section class="block">
+    <h2>Architecture</h2>
+    <div class="arch">
+      <div class="arch-row">
+        <div class="arch-node"><b>Public sources</b><small>Cramer, analysts, congress, 13F</small></div>
+        <div class="arch-arrow">&rarr;</div>
+        <div class="arch-node"><b>Signal aggregator</b><small>normalize &amp; weight per advisor</small></div>
+        <div class="arch-arrow">&rarr;</div>
+        <div class="arch-node"><b>Strategy + seatbelts</b><small>decide() — caps, kill switch, liquidity</small></div>
+      </div>
+      <div class="arch-row">
+        <div class="arch-node"><b>Alpaca paper</b><small>buy / sell only &middot; no shorts</small></div>
+        <div class="arch-arrow">&rarr;</div>
+        <div class="arch-node"><b>Firebase</b><small>/cramerMirror (rules merged)</small></div>
+        <div class="arch-arrow">&rarr;</div>
+        <div class="arch-node"><b>This dashboard + email</b><small>positions, P/L, SPY benchmark</small></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SPY BENCHMARK PANEL -->
+  <section class="block">
+    <h2>End-of-week SPY benchmark</h2>
+    <div class="panel">
+      <p class="desc">Run every Friday at 16:15 ET. Compares Cramer Mirror's return to just holding SPY over the same window. The verdict line is written plainly — if Cramer Mirror trailed SPY, the report says so.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;">
+        <div class="stat" style="padding:14px 18px;"><div class="label">Cramer Mirror</div><div class="value pos" style="font-size:22px">+5.68%</div></div>
+        <div class="stat" style="padding:14px 18px;"><div class="label">SPY</div><div class="value" style="font-size:22px">+2.10%</div></div>
+        <div class="stat" style="padding:14px 18px;"><div class="label">Delta</div><div class="value pos" style="font-size:22px">+3.58%</div></div>
+        <div class="stat" style="padding:14px 18px;"><div class="label">Verdict</div><div class="value pos" style="font-size:14px;line-height:1.4">Beat SPY by +3.58% this week.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section class="block">
+    <h2>Deploy &amp; share</h2>
+    <div class="setup">
+      <ol>
+        <li>Generate Alpaca <strong>paper</strong> keys at <a href="https://app.alpaca.markets/paper/dashboard/overview">app.alpaca.markets/paper</a>. Paste them into a local <code>.env</code> from <code>.env.example</code>.</li>
+        <li>On the Mac mini: <code>cd backend &amp;&amp; pip install -r requirements.txt &amp;&amp; TZ=America/New_York uvicorn backend.main:app --host 0.0.0.0 --port 8000</code></li>
+        <li>Expose it: Cloudflare Tunnel, Tailscale Funnel, or ngrok. Note the public URL.</li>
+        <li>Edit <code>frontend/netlify.toml</code> &mdash; replace <code>YOUR-MAC-MINI-TUNNEL</code> with your tunnel URL.</li>
+        <li>Push to GitHub: <code>git init &amp;&amp; git remote add origin git@github.com:you/cramer-mirror.git &amp;&amp; git push -u origin main</code></li>
+        <li>Connect Netlify to the GitHub repo. Build dir: <code>frontend/</code>. Done.</li>
+      </ol>
+      <div class="deploy-row">
+        <a class="btn primary" href="https://app.netlify.com/start" target="_blank" rel="noopener">Deploy to Netlify &nearr;</a>
+        <a class="btn" href="https://github.com/new" target="_blank" rel="noopener">New GitHub repo &nearr;</a>
+        <a class="btn" href="https://app.alpaca.markets/paper/dashboard/overview" target="_blank" rel="noopener">Generate Alpaca paper keys &nearr;</a>
+        <a class="btn" href="CHARTER_v0.1.md" target="_blank">Read the charter</a>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<footer>
+  <div class="container line">
+    <div>Cramer Mirror v0.1 &middot; paper only &middot; America/New_York &middot; polls capped at 4&times;/hour</div>
+    <div>Built on the ROP stack &mdash; FastAPI + Firebase + Netlify</div>
+  </div>
+</footer>
+
+<script>
+// ---------- Mock data so dashboard works standalone (demo mode) ----------
+const DEMO = {
+  account: { value: 26420, cash: 3180, baseline: 25000, return_pct: 5.68 },
+  drawdown_pct: 0.024,
+  trades_today: 2,
+  positions: [
+    { symbol: "NVDA", tag: "SWING", qty: 18,  avg_entry: 138, market_value: 2580, unrealized_pl: 96  },
+    { symbol: "AAPL", tag: "HOLD",  qty: 12,  avg_entry: 206, market_value: 2580, unrealized_pl: 108 },
+    { symbol: "META", tag: "SWING", qty: 4,   avg_entry: 575, market_value: 2380, unrealized_pl: 80  },
+    { symbol: "AMD",  tag: "SWING", qty: 18,  avg_entry: 132, market_value: 2440, unrealized_pl: 64  },
+    { symbol: "SPY",  tag: "HOLD",  qty: 4,   avg_entry: 555, market_value: 2260, unrealized_pl: 40  },
+    { symbol: "GOOGL",tag: "HOLD",  qty: 14,  avg_entry: 176, market_value: 2520, unrealized_pl: 56  },
+    { symbol: "PLTR", tag: "SWING", qty: 38,  avg_entry: 62,  market_value: 2470, unrealized_pl: 114 },
+    { symbol: "MSFT", tag: "HOLD",  qty: 5,   avg_entry: 442, market_value: 2270, unrealized_pl: 60  },
+    { symbol: "TSLA", tag: "SWING", qty: 7,   avg_entry: 332, market_value: 2380, unrealized_pl: 56  },
+  ],
+  trades: [
+    { side: "buy",  symbol: "PLTR", qty: 38, reason: "cramer_mentions BUY · score 0.82" },
+    { side: "buy",  symbol: "AMD",  qty: 18, reason: "cramer_mentions + analyst_ratings · score 0.97" },
+  ],
+  feed: [
+    { src: "cramer",   tag: "Cramer",   dir: "BUY",  ticker: "PLTR", note: "called out in opening monologue", at: "9:48a" },
+    { src: "analyst",  tag: "Analyst",  dir: "BUY",  ticker: "AMD",  note: "Wells Fargo upgrade",            at: "9:35a" },
+    { src: "cramer",   tag: "Cramer",   dir: "BUY",  ticker: "NVDA", note: "positive sentiment, news scan",  at: "9:31a" },
+    { src: "cramer",   tag: "Cramer",   dir: "SELL", ticker: "IBM",  note: "negative sentiment",             at: "9:22a" },
+    { src: "analyst",  tag: "Analyst",  dir: "BUY",  ticker: "META", note: "MS upgrade overweight",          at: "Yest" },
+    { src: "congress", tag: "Congress", dir: "BUY",  ticker: "GOOGL",note: "PTR — disabled by default",      at: "Yest" },
+  ],
+};
+
+// ---------- Renderers ----------
+const usd = (n) => "$" + Math.round(n).toLocaleString();
+const signed = (n) => (n >= 0 ? "+" : "-") + "$" + Math.abs(Math.round(n)).toLocaleString();
+
+function renderPositions(items) {
+  document.getElementById("positions").innerHTML = items.map(p => `
+    <tr>
+      <td><strong>${p.symbol}</strong></td>
+      <td><span class="src-tag ${p.tag === 'HOLD' ? 'analyst' : 'cramer'}">${p.tag}</span></td>
+      <td class="right">${p.qty}</td>
+      <td class="right">${usd(p.avg_entry)}</td>
+      <td class="right">${usd(p.market_value)}</td>
+      <td class="right ${p.unrealized_pl >= 0 ? 'pos' : 'neg'}">${signed(p.unrealized_pl)}</td>
+    </tr>
+  `).join("");
+}
+function renderTrades(items) {
+  if (!items.length) {
+    document.getElementById("trades").innerHTML = `<tr><td colspan="4" style="color:var(--text-3)">No trades yet today.</td></tr>`;
+    return;
+  }
+  document.getElementById("trades").innerHTML = items.map(t => `
+    <tr>
+      <td><span class="src-tag ${t.side === 'buy' ? 'analyst' : 'cramer'}">${t.side.toUpperCase()}</span></td>
+      <td><strong>${t.symbol}</strong></td>
+      <td class="right">${t.qty}</td>
+      <td style="color:var(--text-2);font-size:12.5px">${t.reason}</td>
+    </tr>
+  `).join("");
+}
+function renderFeed(items) {
+  document.getElementById("feed").innerHTML = items.map(f => `
+    <div class="feed-item">
+      <span class="src-tag ${f.src}">${f.tag}</span>
+      <div>
+        <strong>${f.ticker}</strong>
+        <span class="${f.dir === 'BUY' ? 'arrow-up' : 'arrow-dn'}" style="margin-left:6px">${f.dir === 'BUY' ? '▲ BUY' : '▼ SELL'}</span>
+        <span style="color:var(--text-2);margin-left:8px">${f.note}</span>
+      </div>
+      <span class="feed-when">${f.at}</span>
+    </div>
+  `).join("");
+}
+
+renderPositions(DEMO.positions);
+renderTrades(DEMO.trades);
+renderFeed(DEMO.feed);
+
+// ---------- Equity curve ----------
+(function () {
+  const ctx = document.getElementById("equityChart").getContext("2d");
+  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  const mirror = [25000, 25180, 25640, 26110, 26420];
+  const bench  = [25000, 25080, 25140, 25360, 25525];
+  new Chart(ctx, {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        { label: "Cramer Mirror", data: mirror, borderColor: "#7dd3fc", backgroundColor: "rgba(125,211,252,.15)", tension: .3, fill: true, borderWidth: 2 },
+        { label: "SPY",           data: bench,  borderColor: "#fcd34d", backgroundColor: "rgba(252,211,77,.10)", tension: .3, fill: false, borderWidth: 2, borderDash: [5,4] },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: "#94a3b8", font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { color: "#64748b" }, grid: { color: "#1d2632" } },
+        y: { ticks: { color: "#64748b", callback: (v) => "$" + (v/1000).toFixed(1) + "k" }, grid: { color: "#1d2632" } }
+      }
+    }
+  });
+})();
+
+// ---------- Live-mode swap: if window.CM_API_BASE is reachable, swap demo data ----------
+(async function () {
+  const base = window.CM_API_BASE;
+  if (!base) return;
+  try {
+    const r = await fetch(base + "/status", { cache: "no-store" });
+    if (!r.ok) throw new Error();
+    const s = await r.json();
+    document.getElementById("mode-badge").textContent = "LIVE PAPER";
+    document.getElementById("mode-badge").className = "badge ok";
+    if (s.account) {
+      document.getElementById("stat-value").textContent  = usd(s.account.value);
+      document.getElementById("stat-cash").textContent   = usd(s.account.cash);
+      document.getElementById("stat-return").textContent = (s.account.return_pct >= 0 ? "+" : "") + s.account.return_pct.toFixed(2) + "%";
+      document.getElementById("stat-return").className = "value " + (s.account.return_pct >= 0 ? "pos" : "neg");
+      const cum = s.account.value - s.account.baseline;
+      document.getElementById("stat-cum").textContent = signed(cum);
+      document.getElementById("stat-cum").className   = cum >= 0 ? "pos" : "neg";
+    }
+    if (s.positions) renderPositions(s.positions.map(p => ({ ...p, tag: p.tag || "SWING" })));
+    if (s.last_trades) renderTrades(s.last_trades);
+  } catch (_) {
+    // stay in demo mode
+  }
+})();
+</script>
+</body>
+</html>

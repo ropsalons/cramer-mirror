@@ -1,0 +1,17 @@
+{
+  "_comment": "MERGE these rules into your existing Firebase rules — DO NOT replace the whole file. cramerMirror is this tool's own top-level path per CHARTER_v0.1 §2.",
+  "rules": {
+    "cramerMirror": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.token.email == 'robd@rop2020.com'",
+      "account":        { ".indexOn": ["as_of"] },
+      "positions":      { ".indexOn": [] },
+      "seatbelts":      { ".indexOn": ["as_of"] },
+      "signal_feed":    { ".indexOn": [] },
+      "trade_log":      { ".indexOn": ["at"] },
+      "errors":         { ".indexOn": ["at"] },
+      "digests":        { ".indexOn": ["date"] },
+      "weekly_reports": { ".indexOn": [] }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+# Single-page fallback — keeps deep links working on Netlify
+/api/*   https://YOUR-MAC-MINI-TUNNEL.example/:splat   200
+/*       /index.html                                    200

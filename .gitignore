@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+report.json
+weekly_report_*.json
+*.log
+reports/
+node_modules/
+.netlify/

@@ -1,0 +1,18 @@
+[build]
+  publish = "."
+
+# Proxy /api/* to the always-on Mac mini tunnel (Cloudflare Tunnel / Tailscale / ngrok).
+# Replace the host below with your tunnel URL after step 4 in DEPLOY.md.
+[[redirects]]
+  from = "/api/*"
+  to = "https://YOUR-MAC-MINI-TUNNEL.example/:splat"
+  status = 200
+  force = true
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "geolocation=(), microphone=(), camera=()"
